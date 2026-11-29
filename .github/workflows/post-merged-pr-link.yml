@@ -25,8 +25,29 @@ jobs:
             exit 1
           fi
           pr_number=$(jq -er '.number | select(type == "number" and . > 0 and . == floor)' "$GITHUB_EVENT_PATH")
-          message=$(jq -cn --arg url "https://github.com/$GITHUB_REPOSITORY/pull/$pr_number" \
-            '{text: $url, unfurl_links: false, unfurl_media: false}')
+          message=$(jq -ce --arg repo "${GITHUB_REPOSITORY#*/}" \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/pull/$pr_number" '
+            ({
+              ".github": "🛠️",
+              "coderabbit": "🐇",
+              "rubik-cli": "⌨️",
+              "rubik-digital-twin": "🪞",
+              "rubikmd-agent-config": "🤖",
+              "rubikmd-backend": "⚙️",
+              "rubikmd-content": "✍️",
+              "rubikmd-evals": "🧪",
+              "rubikmd-evidence": "📚",
+              "rubikmd-frontend": "🎨",
+              "rubikmd-infra": "🏗️",
+              "rubikmd-ingest": "📥"
+            }[$repo] // "🔀") as $emoji
+            | (.pull_request.title | strings // "" | .[:2990]) as $title
+            | (if $title == "" then $emoji else $emoji + " " + $title end) as $heading
+            | {text: $url, unfurl_links: false, unfurl_media: false, blocks: [
+                {type: "section", text: {type: "plain_text", text: $heading}},
+                {type: "section", text: {type: "mrkdwn", text: ("<" + $url + ">")}}
+              ]}
+          ' "$GITHUB_EVENT_PATH")
           status=$(printf 'url = "%s"\n' "$SLACK_WEBHOOK_URL" | curl -q --silent --max-time 10 --retry 2 --retry-max-time 20 \
             --output /dev/null --write-out '%{http_code}' --header 'Content-Type: application/json' \
             --data "$message" --config -)
