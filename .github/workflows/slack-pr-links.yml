@@ -1,0 +1,13 @@
+name: Send merged PR link to Slack
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  notify:
+    uses: ./.github/workflows/post-merged-pr-link.yml
+    secrets:
+      SLACK_PR_MERGES_WEBHOOK_URL: ${{ secrets.SLACK_PR_MERGES_WEBHOOK_URL }}
