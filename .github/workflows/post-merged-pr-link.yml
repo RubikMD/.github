@@ -1,0 +1,36 @@
+name: Post merged PR link
+
+on:
+  workflow_call:
+    secrets:
+      SLACK_PR_MERGES_WEBHOOK_URL:
+        required: true
+
+permissions: {}
+
+jobs:
+  post:
+    if: github.repository_owner == 'RubikMD' && github.event_name == 'pull_request_target' && github.event.action == 'closed' && github.event.pull_request.merged == true
+    runs-on: ubuntu-slim
+    timeout-minutes: 1
+    steps:
+      - name: Post PR link to Slack
+        shell: bash
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_PR_MERGES_WEBHOOK_URL }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$SLACK_WEBHOOK_URL" =~ ^https://hooks\.slack\.com/services/[A-Z0-9]+/[A-Z0-9]+/[A-Za-z0-9_-]+$ ]]; then
+            echo "::error::Set a Slack incoming webhook URL in SLACK_PR_MERGES_WEBHOOK_URL."
+            exit 1
+          fi
+          pr_number=$(jq -er '.number | select(type == "number" and . > 0 and . == floor)' "$GITHUB_EVENT_PATH")
+          message=$(jq -cn --arg url "https://github.com/$GITHUB_REPOSITORY/pull/$pr_number" \
+            '{text: $url, unfurl_links: false, unfurl_media: false}')
+          status=$(printf 'url = "%s"\n' "$SLACK_WEBHOOK_URL" | curl -q --silent --max-time 10 --retry 2 --retry-max-time 20 \
+            --output /dev/null --write-out '%{http_code}' --header 'Content-Type: application/json' \
+            --data "$message" --config -)
+          if [[ "$status" != 200 ]]; then
+            echo "::error::Slack rejected the PR link (HTTP $status)."
+            exit 1
+          fi
