@@ -62,13 +62,15 @@ class SlackPRStatusTest(unittest.TestCase):
         self.sync()
         self.assertEqual(
             self.messages[0]["text"].splitlines(),
-            ["🎨 &lt;!channel&gt; Handle A &amp; B", f"<{PR_URL}>", "📝 Draft"],
+            ["[rubikmd-frontend] 🎨 &lt;!channel&gt; Handle A &amp; B", f"<{PR_URL}>", "📝 Draft"],
         )
         self.messages[0]["text"] = f"📝 Draft · 🎨 Old layout <{PR_URL}>"
+        self.messages[0]["blocks"][1]["text"]["text"] = f"<{PR_URL}>"
         self.pr["draft"] = False
         self.sync()
         self.assertIn("👀 Pending review", self.messages[0]["text"])
         self.messages[0]["text"] = f"🎨 Old layout\n👀 Pending review\n<{PR_URL}>"
+        self.messages[0]["blocks"][1]["text"]["text"] = f"<{PR_URL}>"
         self.pr.update(state="closed", merged=True)
         self.sync()
         self.sync()
@@ -77,7 +79,7 @@ class SlackPRStatusTest(unittest.TestCase):
         self.assertEqual(self.messages[0]["blocks"][0]["text"]["type"], "plain_text")
         self.assertEqual(
             self.messages[0]["blocks"][0]["text"]["text"],
-            "🎨 <!channel> Handle A & B",
+            "[rubikmd-frontend] 🎨 <!channel> Handle A & B",
         )
         self.assertEqual(
             self.messages[0]["blocks"][1]["text"]["text"], f"<{PR_URL}>\n✅ Merged"
@@ -93,6 +95,14 @@ class SlackPRStatusTest(unittest.TestCase):
         self.sync()
         self.assertIn("👀 Pending review", self.messages[0]["text"])
         self.assertEqual(len(self.messages), 1)
+
+    def test_slack_flattened_fallback_keeps_one_message(self):
+        self.sync()
+        self.messages[0]["text"] = " ".join(self.messages[0]["text"].splitlines())
+        self.pr["draft"] = False
+        self.sync()
+        self.assertEqual(len(self.messages), 1)
+        self.assertIn("👀 Pending review", self.messages[0]["text"])
 
     def test_history_failure_does_not_post_a_duplicate(self):
         self.sync()
