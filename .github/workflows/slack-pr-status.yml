@@ -67,11 +67,18 @@ jobs:
               while True:
                   page = slack("conversations.history", query)
                   for message in page["messages"]:
+                      if message.get("bot_id") != bot:
+                          continue
                       text = message.get("text", "")
-                      if message.get("bot_id") == bot and (
-                          text == url or text.endswith(f" <{url}>") or f"<{url}>" in text.splitlines()
-                      ):
+                      link = f"<{url}>"
+                      if text == url or text.endswith((f" {link}", f"\n{link}")):
                           return message
+                      # Slack can flatten the fallback text. The link block keeps its lines.
+                      blocks = message.get("blocks", [])
+                      if len(blocks) > 1:
+                          link_text = blocks[1].get("text", {}).get("text", "")
+                          if link_text.partition("\n")[0] == link:
+                              return message
                   cursor = page.get("response_metadata", {}).get("next_cursor")
                   if not cursor:
                       if page.get("has_more"):
@@ -87,9 +94,10 @@ jobs:
                   raise RuntimeError("The Slack credential must be a bot token.")
               url = f"https://github.com/{repo}/pull/{number}"
               current = find_message(slack, channel, bot, url, pr["created_at"])
-              emoji = REPO_EMOJI.get(repo.split("/", 1)[1], "🔀")
+              repo_name = repo.split("/", 1)[1]
+              emoji = REPO_EMOJI.get(repo_name, "🔀")
               title = " ".join(pr["title"].split())[:2900]
-              heading = f"{emoji} {title}".rstrip()
+              heading = f"[{repo_name}] {emoji} {title}".rstrip()
               link_and_status = f"<{url}>\n{status(pr)}"
               payload = {
                   "channel": channel,
