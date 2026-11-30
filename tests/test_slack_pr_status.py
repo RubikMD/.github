@@ -60,7 +60,11 @@ class SlackPRStatusTest(unittest.TestCase):
 
     def test_one_message_through_draft_review_merge_and_retry(self):
         self.sync()
-        self.assertIn("📝 Draft", self.messages[0]["text"])
+        self.assertEqual(
+            self.messages[0]["text"].splitlines(),
+            ["🎨 &lt;!channel&gt; Handle A &amp; B", "📝 Draft", f"<{PR_URL}>"],
+        )
+        self.messages[0]["text"] = f"📝 Draft · 🎨 Old layout <{PR_URL}>"
         self.pr["draft"] = False
         self.sync()
         self.assertIn("👀 Pending review", self.messages[0]["text"])
@@ -70,7 +74,10 @@ class SlackPRStatusTest(unittest.TestCase):
         self.assertIn("✅ Merged", self.messages[0]["text"])
         self.assertIn("&lt;!channel&gt; Handle A &amp; B", self.messages[0]["text"])
         self.assertEqual(self.messages[0]["blocks"][0]["text"]["type"], "plain_text")
-        self.assertIn("🎨", self.messages[0]["blocks"][0]["text"]["text"])
+        self.assertEqual(
+            self.messages[0]["blocks"][0]["text"]["text"],
+            "🎨 <!channel> Handle A & B\n✅ Merged",
+        )
         self.assertIn(PR_URL, self.messages[0]["blocks"][1]["text"]["text"])
         self.assertEqual([name for name, _ in self.calls].count("chat.postMessage"), 1)
         self.assertEqual(len(self.messages), 1)
