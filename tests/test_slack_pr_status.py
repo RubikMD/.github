@@ -62,12 +62,13 @@ class SlackPRStatusTest(unittest.TestCase):
         self.sync()
         self.assertEqual(
             self.messages[0]["text"].splitlines(),
-            ["🎨 &lt;!channel&gt; Handle A &amp; B", "📝 Draft", f"<{PR_URL}>"],
+            ["🎨 &lt;!channel&gt; Handle A &amp; B", f"<{PR_URL}>", "📝 Draft"],
         )
         self.messages[0]["text"] = f"📝 Draft · 🎨 Old layout <{PR_URL}>"
         self.pr["draft"] = False
         self.sync()
         self.assertIn("👀 Pending review", self.messages[0]["text"])
+        self.messages[0]["text"] = f"🎨 Old layout\n👀 Pending review\n<{PR_URL}>"
         self.pr.update(state="closed", merged=True)
         self.sync()
         self.sync()
@@ -76,9 +77,11 @@ class SlackPRStatusTest(unittest.TestCase):
         self.assertEqual(self.messages[0]["blocks"][0]["text"]["type"], "plain_text")
         self.assertEqual(
             self.messages[0]["blocks"][0]["text"]["text"],
-            "🎨 <!channel> Handle A & B\n✅ Merged",
+            "🎨 <!channel> Handle A & B",
         )
-        self.assertIn(PR_URL, self.messages[0]["blocks"][1]["text"]["text"])
+        self.assertEqual(
+            self.messages[0]["blocks"][1]["text"]["text"], f"<{PR_URL}>\n✅ Merged"
+        )
         self.assertEqual([name for name, _ in self.calls].count("chat.postMessage"), 1)
         self.assertEqual(len(self.messages), 1)
 

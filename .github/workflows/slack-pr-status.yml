@@ -69,7 +69,7 @@ jobs:
                   for message in page["messages"]:
                       text = message.get("text", "")
                       if message.get("bot_id") == bot and (
-                          text == url or text.endswith((f" <{url}>", f"\n<{url}>"))
+                          text == url or text.endswith(f" <{url}>") or f"<{url}>" in text.splitlines()
                       ):
                           return message
                   cursor = page.get("response_metadata", {}).get("next_cursor")
@@ -90,13 +90,13 @@ jobs:
               emoji = REPO_EMOJI.get(repo.split("/", 1)[1], "🔀")
               title = " ".join(pr["title"].split())[:2900]
               heading = f"{emoji} {title}".rstrip()
-              summary = f"{heading}\n{status(pr)}"
+              link_and_status = f"<{url}>\n{status(pr)}"
               payload = {
                   "channel": channel,
-                  "text": f"{html.escape(summary, quote=False)}\n<{url}>",
+                  "text": f"{html.escape(heading, quote=False)}\n{link_and_status}",
                   "blocks": [
-                      {"type": "section", "text": {"type": "plain_text", "text": summary}},
-                      {"type": "section", "text": {"type": "mrkdwn", "text": f"<{url}>"}},
+                      {"type": "section", "text": {"type": "plain_text", "text": heading}},
+                      {"type": "section", "text": {"type": "mrkdwn", "text": link_and_status}},
                   ],
               }
               if current is None:
