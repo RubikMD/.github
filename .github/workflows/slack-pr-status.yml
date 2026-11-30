@@ -1,0 +1,139 @@
+name: Sync PR status to Slack
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        type: string
+        required: true
+    secrets:
+      SLACK_PR_STATUS_BOT_TOKEN:
+        required: true
+
+permissions:
+  pull-requests: read
+
+jobs:
+  sync:
+    if: github.repository_owner == 'RubikMD' && github.event_name == 'pull_request_target'
+    concurrency:
+      group: slack-pr-status-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    steps:
+      - name: Sync the PR message
+        shell: python3 {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_PR_STATUS_BOT_TOKEN }}
+          SLACK_CHANNEL: ${{ inputs.channel }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          import html
+          import json
+          import os
+          import re
+          from datetime import datetime
+          from urllib.error import HTTPError, URLError
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+
+          REPO_EMOJI = {
+              ".github": "🛠️",
+              "coderabbit": "🐇",
+              "rubik-cli": "⌨️",
+              "rubik-digital-twin": "🪞",
+              "rubikmd-agent-config": "🤖",
+              "rubikmd-backend": "⚙️",
+              "rubikmd-content": "✍️",
+              "rubikmd-evals": "🧪",
+              "rubikmd-evidence": "📚",
+              "rubikmd-frontend": "🎨",
+              "rubikmd-infra": "🏗️",
+              "rubikmd-ingest": "📥",
+          }
+
+          def status(pr):
+              if pr["merged"]:
+                  return "✅ Merged"
+              if pr["state"] == "closed":
+                  return "🚫 Closed"
+              return "📝 Draft" if pr["draft"] else "👀 Pending review"
+
+          def find_message(slack, channel, bot, url, created_at):
+              oldest = str(int(datetime.fromisoformat(created_at.replace("Z", "+00:00")).timestamp()))
+              query = {"channel": channel, "oldest": oldest, "limit": 100}
+              while True:
+                  page = slack("conversations.history", query)
+                  for message in page["messages"]:
+                      text = message.get("text", "")
+                      if message.get("bot_id") == bot and (
+                          text == url or text.endswith(f" <{url}>")
+                      ):
+                          return message
+                  cursor = page.get("response_metadata", {}).get("next_cursor")
+                  if not cursor:
+                      if page.get("has_more"):
+                          raise RuntimeError("Slack history ended before the search was complete.")
+                      return None
+                  query = {**query, "cursor": cursor}
+
+          def notify(repo, number, channel, github, slack):
+              # A pending run can be replaced. Read the current PR state in every run.
+              pr = github(f"/repos/{repo}/pulls/{number}")
+              bot = slack("auth.test").get("bot_id")
+              if not bot:
+                  raise RuntimeError("The Slack credential must be a bot token.")
+              url = f"https://github.com/{repo}/pull/{number}"
+              current = find_message(slack, channel, bot, url, pr["created_at"])
+              emoji = REPO_EMOJI.get(repo.split("/", 1)[1], "🔀")
+              title = " ".join(pr["title"].split())[:2900]
+              heading = f"{status(pr)} · {emoji} {title}".rstrip()
+              payload = {
+                  "channel": channel,
+                  "text": f"{html.escape(heading, quote=False)} <{url}>",
+                  "blocks": [
+                      {"type": "section", "text": {"type": "plain_text", "text": heading}},
+                      {"type": "section", "text": {"type": "mrkdwn", "text": f"<{url}>"}},
+                  ],
+              }
+              if current is None:
+                  slack("chat.postMessage", {**payload, "unfurl_links": False, "unfurl_media": False})
+              elif current["text"] != payload["text"]:
+                  slack("chat.update", {**payload, "ts": current["ts"]})
+
+          def request(url, token, service, payload=None):
+              headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+              data = json.dumps(payload).encode() if payload is not None else None
+              try:
+                  with urlopen(Request(url, data=data, headers=headers), timeout=10) as response:
+                      return json.load(response)
+              except HTTPError as error:
+                  raise RuntimeError(f"{service} returned HTTP {error.code}.") from None
+              except (URLError, TimeoutError, ValueError):
+                  raise RuntimeError(f"{service} did not return a valid response.") from None
+
+          def github(path):
+              return request(f"https://api.github.com{path}", os.environ["GH_TOKEN"], "GitHub")
+
+          def slack(method, payload=None):
+              url = f"https://slack.com/api/{method}"
+              if method == "conversations.history":
+                  url += f"?{urlencode(payload)}"
+                  payload = None
+              result = request(url, os.environ["SLACK_BOT_TOKEN"], f"Slack {method}", payload)
+              if result.get("ok") is not True:
+                  error = result.get("error", "")
+                  code = error if re.fullmatch(r"[a-z0-9_]{1,80}", error) else "unknown_error"
+                  raise RuntimeError(f"Slack {method} failed ({code}).")
+              return result
+
+          if __name__ == "__main__":
+              channel = os.environ["SLACK_CHANNEL"]
+              if not re.fullmatch(r"[CG][A-Z0-9]+", channel) or not os.environ["SLACK_BOT_TOKEN"]:
+                  raise SystemExit("Set the Slack channel and SLACK_PR_STATUS_BOT_TOKEN.")
+              try:
+                  notify(os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"]), channel, github, slack)
+              except RuntimeError as error:
+                  raise SystemExit(str(error)) from None
